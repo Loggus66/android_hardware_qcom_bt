@@ -616,8 +616,8 @@ static int init(const bt_vendor_callbacks_t *cb, unsigned char *bdaddr)
 
     ALOGI("++%s", __FUNCTION__);
 
-    if (!cb || !bdaddr) {
-        ALOGE("Invalid input args cb %p bdaddr %p", cb, bdaddr);
+    if (!cb) {
+        ALOGE("Invalid input args cb %p", cb);
         ret = -BT_STATUS_INVAL;
         goto out;
     }
@@ -637,7 +637,32 @@ static int init(const bt_vendor_callbacks_t *cb, unsigned char *bdaddr)
     temp->soc_type = get_bt_soc_type();
     soc_init(temp->soc_type);
 
-    le2bd(bdaddr, temp->bdaddr);
+    if (bdaddr) {
+        le2bd(bdaddr, temp->bdaddr);
+    } else if (temp->soc_type == BT_SOC_DEFAULT) {
+        ALOGI("No BD address supplied; using the address configured by hciattach");
+        goto done;
+    } else {
+#ifdef BT_NV_SUPPORT
+        if (!bt_vendor_nv_read(1, temp->bdaddr)) {
+            ALOGE("Failed to read BD address from NV");
+            ret = -BT_STATUS_FAIL;
+            goto out;
+        }
+#else
+        ALOGE("No BD address supplied and NV support is disabled");
+        ret = -BT_STATUS_INVAL;
+        goto out;
+#endif
+    }
+
+    for (i = 0; i < 6 && temp->bdaddr[i] == 0; i++) {}
+    if (i == 6) {
+        ALOGE("Invalid all-zero BD address");
+        ret = -BT_STATUS_INVAL;
+        goto out;
+    }
+
     print_bdaddr(temp->bdaddr);
     snprintf(prop, sizeof(prop), "%02x:%02x:%02x:%02x:%02x:%02x",
              temp->bdaddr[0], temp->bdaddr[1], temp->bdaddr[2],
@@ -649,6 +674,7 @@ static int init(const bt_vendor_callbacks_t *cb, unsigned char *bdaddr)
         goto out;
     }
 
+done:
 /* TODO: Move these fields inside bt_qcom context */
 #ifdef WIFI_BT_STATUS_SYNC
     isInit = 1;
